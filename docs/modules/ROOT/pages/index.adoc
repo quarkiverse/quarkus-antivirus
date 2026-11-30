@@ -133,6 +133,59 @@ public class AntivirusResource {
 }
 ----
 
+=== Reactive usage
+If your application uses Quarkus REST (formerly RESTEasy Reactive) and Mutiny, use `scanAsync` instead of `scan`. It returns a `Uni`, so the scan does not block the event loop: by default each engine runs its blocking scan on a worker thread.
+
+[source,java]
+----
+@Path("/antivirus")
+@ApplicationScoped
+public class AntivirusResource {
+
+    @Inject
+    Antivirus antivirus;
+
+    @PUT
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Path("/upload")
+    public Uni<List<AntivirusScanResult>> upload(@Valid final UploadRequest fileUploadRequest) {
+        final String fileName = fileUploadRequest.getFileName();
+        final ByteArrayInputStream inputStream;
+        try {
+            // copy the stream to make it resettable
+            inputStream = new ByteArrayInputStream(
+                    IOUtils.toBufferedInputStream(fileUploadRequest.getData()).readAllBytes());
+        } catch (IOException e) {
+            throw new BadRequestException(e);
+        }
+
+        // scan the file without blocking the event loop
+        return antivirus.scanAsync(fileName, inputStream);
+    }
+}
+----
+
+With Quarkus REST, the multipart form can be mapped with `@RestForm`:
+
+[source,java]
+----
+public class UploadRequest {
+
+    @RestForm("file")
+    @PartType(MediaType.APPLICATION_OCTET_STREAM)
+    @NotNull
+    private InputStream data;
+
+    @RestForm("fileName")
+    @PartType(MediaType.TEXT_PLAIN)
+    @NotBlank
+    private String fileName;
+
+    // getters and setters
+}
+----
+
 == Pluggable
 We can't anticipate every antivirus engine out there and some may be proprietary.  However, the architecture is designed to be pluggable, so you can plug your own engine in.  Simply produce a bean that extends the `AntivirusEngine` interface, and it will be picked up and used.
 
@@ -152,6 +205,8 @@ public class MyCustomEngine implements AntivirusEngine {
     }
 }
 ----
+
+If your engine can scan without blocking, you can also override `scanAsync(String, InputStream)` and return a `Uni<AntivirusScanResult>`. Otherwise, the default implementation runs `scan` on a worker thread.
 
 == Dev UI
 The Dev UI will let you inspect the running ClamAV Dev Service.
