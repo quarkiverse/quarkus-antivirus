@@ -20,6 +20,7 @@ import org.apache.commons.io.IOUtils;
 import io.quarkiverse.antivirus.runtime.Antivirus;
 import io.quarkiverse.antivirus.runtime.AntivirusException;
 import io.quarkiverse.antivirus.runtime.AntivirusScanResult;
+import io.smallrye.mutiny.Uni;
 
 @Path("/antivirus")
 @ApplicationScoped
@@ -45,5 +46,24 @@ public class AntivirusResource {
         } catch (AntivirusException | IOException e) {
             throw new BadRequestException(e);
         }
+    }
+
+    @PUT
+    @Consumes(MediaType.MULTIPART_FORM_DATA)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Path("/upload-async")
+    public Uni<List<AntivirusScanResult>> uploadAsync(@Valid final UploadRequest fileUploadRequest) {
+        final String fileName = fileUploadRequest.getFileName();
+        final ByteArrayInputStream inputStream;
+        try {
+            // copy the stream to make it resettable
+            inputStream = new ByteArrayInputStream(
+                    IOUtils.toBufferedInputStream(fileUploadRequest.getData()).readAllBytes());
+        } catch (IOException e) {
+            throw new BadRequestException(e);
+        }
+
+        // scan the file without blocking the event loop
+        return antivirus.scanAsync(fileName, inputStream);
     }
 }
